@@ -66,6 +66,7 @@
     codex
     claude-code
     qwen-code
+    pi-coding-agent
     git
     curl
     wget

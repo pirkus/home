@@ -6,6 +6,7 @@
     ./storage-configuration.nix
     ../../profiles/desktop.nix
     ../../modules/nvidia-desktop.nix
+    ../../modules/inference-sleep-guard.nix
   ];
 
   networking.hostName = "nixos-gpu-desktop";
@@ -13,6 +14,7 @@
   # Advertise nixos-gpu-desktop.local on the local network.
   services.avahi = {
     enable = true;
+    nssmdns4 = true;
     openFirewall = true;
     settings.publish = {
       disable-publishing = false;

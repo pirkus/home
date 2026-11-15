@@ -115,6 +115,8 @@ in
       zenity
       haskellPackages.greenclip
 
+      openssl
+
       # Wayland / Hyprland user-side helpers.
       hyprClipboard
       steamPlain

@@ -8,6 +8,12 @@
     enable32Bit = true;
   };
 
+  # NVIDIA can request a VT switch during suspend preparation. Xorg must still
+  # be running to acknowledge it; freezing user.slice first can deadlock.
+  systemd.services.systemd-suspend.environment = {
+    SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "false";
+  };
+
   hardware.nvidia = {
     modesetting.enable = true;
 
