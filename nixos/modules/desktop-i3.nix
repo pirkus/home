@@ -101,6 +101,17 @@ in
     matchEdid = true;
   };
 
+  # A process can exit (or remain as a zombie) while autorandr --batch scans
+  # /proc. Its unguarded environ read otherwise aborts every later hotplug
+  # and resume run with ProcessLookupError.
+  nixpkgs.overlays = [
+    (_final: prev: {
+      autorandr = prev.autorandr.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ../patches/autorandr-proc-race.patch ];
+      });
+    })
+  ];
+
   fonts.packages = with pkgs; [
     noto-fonts
     noto-fonts-color-emoji

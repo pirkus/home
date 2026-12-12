@@ -80,6 +80,12 @@
     ripgrep
     fd
 
+    # C build pipeline: clang provides cc, binutils-unwrapped provides
+    # ar/ld/nm, gnumake drives the build.
+    clang
+    binutils-unwrapped
+    gnumake
+
     # JVM development tools; use Temurin 21 for Maven's default runtime too.
     kotlin
     (maven.override { jdk_headless = temurin-bin-21; })

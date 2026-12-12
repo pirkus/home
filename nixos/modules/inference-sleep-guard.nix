@@ -65,7 +65,7 @@
               kill -9 "$pid" 2>/dev/null
               return 1
             fi
-            tr -d '[:space:]' < "$BUSY_RESULT" | grep -E '^[0-9]+$' | sort -n | tail -n 1
+            tr -d '[:blank:]' < "$BUSY_RESULT" | grep -E '^[0-9]+$' | sort -n | tail -n 1
           }
 
           hold_lock() {

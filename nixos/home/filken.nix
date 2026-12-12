@@ -72,7 +72,7 @@ let
 
 in
 {
-  imports = [ ./local-ai.nix ./ai-gaming.nix ];
+  imports = [ ./local-ai.nix ./ai-gaming.nix ./strata.nix ];
 
   home = {
     username = "filken";
@@ -81,6 +81,9 @@ in
     sessionPath = [ "/home/filken/.local/bin" ];
 
     packages = with pkgs; [
+      # Authenticate with `tgl auth login --handle filip.lovich.us`.
+      # App passwords stay in the user credential store, outside Nix.
+      (callPackage ../packages/tangled-cli.nix { })
       nodejs
       firefox
       signal-desktop
@@ -144,6 +147,36 @@ in
     automount = true;
     notify = true;
     tray = "auto";
+  };
+
+  # Let pcscd own the card; scdaemon's built-in CCID driver would fight it.
+  programs.gpg = {
+    enable = true;
+    scdaemonSettings.disable-ccid = true;
+  };
+
+  # SSH keys are FIDO2 ed25519-sk handles; the private part stays on the
+  # YubiKey. Create them with ssh-keygen (see the setup notes).
+  programs.ssh = {
+    enable = true;
+    enableDefaultConfig = false;
+    settings = {
+      "github.com" = {
+        IdentityFile = "~/.ssh/id_ed25519_sk_github";
+        IdentitiesOnly = true;
+      };
+      "tangled.org" = {
+        IdentityFile = "~/.ssh/id_ed25519_sk_tangled";
+        IdentitiesOnly = true;
+      };
+    };
+  };
+
+  # GitHub CLI. Authenticate once with `gh auth login`; use SSH for git so
+  # pushes go through the YubiKey-backed key.
+  programs.gh = {
+    enable = true;
+    settings.git_protocol = "ssh";
   };
 
   programs.zsh = {

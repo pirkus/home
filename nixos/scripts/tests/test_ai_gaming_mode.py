@@ -62,6 +62,21 @@ class GamingTests(unittest.TestCase):
         module.switch("off", self.directory, self.control)
         self.assertEqual(self.active, set(module.UNITS))
 
+    def test_gaming_restores_strata_without_starting_lmstudio(self):
+        self.active = {"strata.service"}
+        module.switch("on", self.directory, self.control)
+        module.switch("off", self.directory, self.control)
+        self.assertEqual(self.active, {"strata.service"})
+
+    def test_cli_gate_blocks_lmstudio_while_strata_owns_gpus(self):
+        (self.runtime / "strata").mkdir()
+        (self.runtime / "strata" / "active").touch()
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(self.runtime))
+        for args, expected in ((["load", "model"], 1), (["daemon", "down"], 0)):
+            result = subprocess.run([sys.executable, str(source), "check", *args],
+                                    env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected)
+
     def test_stop_failure_leaves_loading_blocked(self):
         def failing(*args):
             if args[0] == "stop":

@@ -22,7 +22,7 @@ in {
     settings.custom = {
       start = "${aiGamingMode}/bin/ai-gaming-mode on";
       end = "${aiGamingMode}/bin/ai-gaming-mode off";
-      script_timeout = 60;
+      script_timeout = 180;
     };
   };
 

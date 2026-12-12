@@ -7,6 +7,7 @@
     ../../profiles/desktop.nix
     ../../modules/nvidia-desktop.nix
     ../../modules/inference-sleep-guard.nix
+    ../../modules/firecracker.nix
   ];
 
   networking.hostName = "nixos-gpu-desktop";
@@ -16,9 +17,18 @@
     enable = true;
     nssmdns4 = true;
     openFirewall = true;
-    settings.publish = {
-      disable-publishing = false;
-      publish-addresses = true;
+    settings = {
+      server = {
+        # Keep Docker addresses out of discovery and avoid IPv6 probe conflicts
+        # when the Ethernet connection returns after suspend.
+        allow-interfaces = [ "enp11s0" ];
+        use-ipv6 = false;
+      };
+      publish = {
+        disable-publishing = false;
+        publish-addresses = true;
+        publish-aaaa-on-ipv4 = false;
+      };
     };
   };
 

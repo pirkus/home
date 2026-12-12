@@ -45,7 +45,11 @@
         mkHost ./nixos/hosts/arch-desktop/configuration.nix;
 
       packages.${system} = {
+        tangled-cli = nixpkgs.legacyPackages.${system}.callPackage
+          ./nixos/packages/tangled-cli.nix { };
         disko-install = disko.packages.${system}.disko-install;
+        firecracker-jailed = nixpkgs.legacyPackages.${system}.callPackage
+          ./nixos/packages/firecracker-jailed.nix { };
         gpu-unlock =
           self.nixosConfigurations.arch-desktop.config.boot.kernelPackages.callPackage
             ./nixos/packages/gpu-unlock.nix { };

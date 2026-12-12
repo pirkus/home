@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""i3blocks status for loaded LM Studio models; querying never starts the server."""
+"""i3blocks status for the active inference engine; queries never start a server."""
 from datetime import datetime
 import html
 import json
@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import subprocess
 import time
+import urllib.request
 
 LMS_COMMAND = "lms"
 STATES = {
@@ -59,7 +60,7 @@ def render(models, tokens_per_second=None):
     if not isinstance(models, list) or any(not isinstance(m, dict) for m in models):
         raise ValueError("Expected lms ps model array")
     if not models:
-        return "LLM none loaded", "LLM none", "#717171"
+        return "LM Studio none loaded", "LMS none", "#717171"
     full, short = [], []
     active = False
     queued = False
@@ -82,13 +83,34 @@ def render(models, tokens_per_second=None):
         full.append(f"{html.escape(name)}: {state}{suffix}{rate}")
         short.append(f"{html.escape(name)}: {state}{rate}")
     color = "#8fbc8f" if active else "#FFAE00" if queued else "#b0b5bd"
-    return "LLM " + " | ".join(full), "LLM " + " | ".join(short), color
+    return "LM Studio " + " | ".join(full), "LMS " + " | ".join(short), color
+
+
+def strata_status():
+    try:
+        # The local health endpoint reports loaded state without an API key.
+        # Bypass proxies so this probe always stays on the workstation.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open("http://127.0.0.1:8080/health", timeout=1) as response:
+            health = json.load(response)
+        if not isinstance(health, dict) or health.get("service") != "strata":
+            raise ValueError("Expected Strata health response")
+        if health.get("loaded") is not True:
+            return "Strata loading", "Strata loading", "#FFAE00"
+        name = " ".join(str(health.get("model") or "model").split())
+        if len(name) > 36:
+            name = name[:33] + "..."
+        return f"Strata {html.escape(name)}: loaded", "Strata loaded", "#8fbc8f"
+    except (OSError, ValueError):
+        return "Strata starting", "Strata starting", "#FFAE00"
 
 
 def status():
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
     if (runtime / "lmstudio-gaming/active").exists():
         return "LLM gaming (blocked)", "LLM gaming", "#FFAE00"
+    if (runtime / "strata/active").exists():
+        return strata_status()
     env = dict(os.environ)
     # The CLI's explicit-instance override disables discovery/automatic startup.
     env.setdefault("LMS_API_SERVER_INFO_PATH", str(Path.home() / ".lmstudio/.internal/http-server.json"))

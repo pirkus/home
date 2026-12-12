@@ -45,6 +45,12 @@ def model_defaults(data):
             existing["value"] = value
 
 
+def idle_unload(data):
+    ttl = data.setdefault("developer", {}).setdefault("jitModelTTL", {})
+    ttl.update(enabled=True, ttlSeconds=600)
+
+
 if __name__ == "__main__":
     home = Path.home()
+    update(home / ".lmstudio/settings.json", idle_unload)
     update(home / ".lmstudio/.internal/user-concrete-model-default-config/qwen/qwen3.8-27b.json", model_defaults)

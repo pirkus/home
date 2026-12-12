@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Temporarily block the managed LM Studio stack while GameMode is active."""
+"""Temporarily block managed inference services while GameMode is active."""
 import fcntl
 import json
 import os
@@ -7,12 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-UNITS = ("lmstudio.service", "qwen-model.service")
+UNITS = ("lmstudio.service", "strata.service")
 
 
 def systemctl(*args):
     return subprocess.run(["systemctl", "--user", *args], check=True,
-                          capture_output=True, text=True, timeout=45)
+                          capture_output=True, text=True, timeout=150)
 
 
 def switch(action, directory, control=systemctl):
@@ -35,7 +35,7 @@ def switch(action, directory, control=systemctl):
             # Set the gate before stopping services, so neither restarts nor CLI
             # automatic startup can race with shutdown. systemd stops descendants.
             control("stop", *reversed(UNITS))
-            print("Gaming: LM Studio stopped; model loading is blocked.")
+            print("Gaming: AI services stopped; model loading is blocked.")
         elif action == "off":
             restore = json.loads(saved.read_text()) if saved.exists() else []
             if not isinstance(restore, list) or any(unit not in UNITS for unit in restore):
@@ -56,9 +56,13 @@ def main():
     args = sys.argv[1:]
     if args and args[0] == "check":
         # The server's ExecStop must remain usable after the gate is set.
-        if (directory / "active").exists() and args[1:3] != ["daemon", "down"]:
-            print("LM Studio is disabled while gaming. Exit the game to restore it.", file=sys.stderr)
-            return 1
+        if args[1:3] != ["daemon", "down"]:
+            if (directory / "active").exists():
+                print("LM Studio is disabled while gaming. Exit the game to restore it.", file=sys.stderr)
+                return 1
+            if (runtime / "strata" / "active").exists():
+                print("Strata is using the GPUs. Run lmstudio-start to switch back.", file=sys.stderr)
+                return 1
         return 0
     if args not in (["on"], ["off"]):
         print("Usage: ai-gaming-mode on|off", file=sys.stderr)

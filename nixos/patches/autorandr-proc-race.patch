@@ -1,0 +1,95 @@
+--- a/autorandr.py
++++ b/autorandr.py
+@@ -27,6 +27,7 @@
+ import sys;import site;import functools;sys.argv[0] = '/nix/store/ivv8bjwh5pgllvbp9nfmsswc2nsp084b-autorandr-1.15/bin/autorandr';functools.reduce(lambda k, p: site.addsitedir(p, k), ['/nix/store/v2ljd994s14rdznmwcd42pmgk2bycvgf-python3.14-packaging-26.3/lib/python3.14/site-packages'], site._init_pathinfo());
+ import binascii
+ import copy
++import errno
+ import getopt
+ import hashlib
+ import math
+@@ -850,16 +851,18 @@
+         print()
+         return 0
+     else:
+-        if hasattr(subprocess, "DEVNULL"):
+-            kwargs["stdout"] = getattr(subprocess, "DEVNULL")
+-        else:
+-            kwargs["stdout"] = open(os.devnull, "w")
+-        kwargs["stderr"] = kwargs["stdout"]
+-        retval = subprocess.call(*args, **kwargs)
+-        if retval != 0:
++        kwargs["stdout"] = subprocess.DEVNULL
++        kwargs["stderr"] = subprocess.PIPE
++        result = subprocess.run(*args, **kwargs)
++        if result.returncode != 0:
+             time.sleep(1)
+-            retval = subprocess.call(*args, **kwargs)
+-        return retval
++            retry = subprocess.run(*args, **kwargs)
++            if retry.returncode != 0:
++                for attempt in (result, retry):
++                    if attempt.stderr:
++                        sys.stderr.write(attempt.stderr.decode(errors="replace"))
++            result = retry
++        return result.returncode
+ 
+ 
+ def get_fb_dimensions(configuration):
+@@ -1261,6 +1264,7 @@
+     situation, the local administrator will handle the situation."""
+ 
+     X11_displays_done = set()
++    failed_displays = []
+ 
+     autorandr_binary = os.path.abspath(argv[0])
+     backup_candidates = {}
+@@ -1285,7 +1289,9 @@
+             os.environ.update(process_environ)
+             os.execl(autorandr_binary, autorandr_binary, *argv[1:])
+             sys.exit(1)
+-        os.waitpid(child_pid, 0)
++        _, status = os.waitpid(child_pid, 0)
++        if status != 0:
++            failed_displays.append(process_environ["DISPLAY"])
+ 
+     # The following line assumes that user accounts start at 1000 and that no
+     # one works using the root or another system account. This is rather
+@@ -1304,13 +1310,21 @@
+         environ_file = os.path.join(directory, "environ")
+         if not os.path.isfile(environ_file):
+             continue
+-        uid = os.stat(environ_file).st_uid
+-
+-        if uid < uid_min:
+-            continue
++        try:
++            uid = os.stat(environ_file).st_uid
++            if uid < uid_min:
++                continue
++            with open(environ_file, 'rb') as environ_stream:
++                environ_entries = environ_stream.read().split(b"\0")
++        except OSError as error:
++            # Processes may exit or become zombies between listing /proc,
++            # stat and read. Unreadable processes cannot supply a session.
++            if error.errno in (errno.ENOENT, errno.ESRCH, errno.EACCES, errno.EPERM):
++                continue
++            raise
+ 
+         process_environ = {}
+-        for environ_entry in open(environ_file, 'rb').read().split(b"\0"):
++        for environ_entry in environ_entries:
+             try:
+                 environ_entry = environ_entry.decode("ascii")
+             except UnicodeDecodeError:
+@@ -1364,6 +1378,10 @@
+ 
+             fork_child_autorandr(pwent, process_environ)
+             X11_displays_done.add(display)
++
++    if failed_displays:
++        raise AutorandrException("Batch configuration failed on display(s): %s" %
++                                 ", ".join(failed_displays))
+ 
+ 
+ def enabled_monitors(config):

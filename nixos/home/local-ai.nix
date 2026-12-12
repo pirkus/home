@@ -1,14 +1,5 @@
 { lib, pkgs, ... }:
-let
-  loadQwen = pkgs.writeShellScript "load-qwen" ''
-    set -eu
-    if ${pkgs.curl}/bin/curl -fsS --max-time 10 http://127.0.0.1:1234/api/v1/models |
-      ${pkgs.jq}/bin/jq -e 'any(.models[] | .loaded_instances[]; .id == "qwen/qwen3.8-27b" and .config.context_length == 131072 and .config.speculative_draft_mtp == true and .config.speculative_draft_max_tokens == 5)' >/dev/null; then
-      exit 0
-    fi
-    exec ${pkgs.lmstudio-server}/bin/lms load qwen/qwen3.8-27b --context-length 131072 --parallel 1 --gpu max --speculative-draft-mtp --speculative-draft-max-tokens 5 --identifier qwen/qwen3.8-27b --yes
-  '';
-in {
+{
   programs.pi-coding-agent = {
     enable = true;
     # The CLI is installed system-wide in modules/base.nix.
@@ -16,7 +7,8 @@ in {
     mutableSettings = true;
     settings = {
       defaultProvider = "lmstudio";
-      defaultModel = "qwen/qwen3.8-27b";
+      defaultModel = "qwen/qwen4-35b-a3b";
+      defaultThinkingLevel = "low";
     };
     models.providers.lmstudio = {
       baseUrl = "http://127.0.0.1:1234/v1";
@@ -24,6 +16,26 @@ in {
       # Pi requires a key even though the local server needs no authentication.
       apiKey = "lmstudio";
       models = [ {
+        id = "qwen/qwen4-35b-a3b";
+        name = "Qwen4 35B A3B (LM Studio)";
+        reasoning = true;
+        thinkingLevelMap = {
+          # The current LM Studio template rejects off; Qwen4 has no medium effort.
+          off = null;
+          minimal = null;
+          low = "low";
+          medium = null;
+          high = "high";
+          xhigh = "xhigh";
+          max = null;
+        };
+        input = [ "text" "image" ];
+        contextWindow = 262144;
+        maxTokens = 65536;
+        samplingParams = { temperature = 1.0; top_p = 0.95; top_k = 20; };
+        compat.supportsReasoningEffort = true;
+        cost = { input = 0; output = 0; cacheRead = 0; cacheWrite = 0; };
+      } {
         id = "qwen/qwen3.8-27b";
         name = "Qwen3.8 27B (LM Studio)";
         reasoning = true;
@@ -40,23 +52,7 @@ in {
     ${pkgs.python3}/bin/python3 ${../scripts/configure-local-ai.py}
   '';
 
-  systemd.user.services.qwen-model = {
-    Unit = {
-      Description = "Keep Qwen3.8-27B loaded with 128K context and MTP";
-      Requires = [ "lmstudio.service" ];
-      After = [ "lmstudio.service" ];
-      PartOf = [ "lmstudio.service" ];
-      StartLimitIntervalSec = 0;
-    };
-    Service = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${loadQwen}";
-      TimeoutStartSec = 180;
-      Restart = "on-failure";
-      RestartSec = 30;
-    };
-    Install.WantedBy = [ "default.target" ];
-  };
-
+  # Qwen is intentionally not preloaded. LM Studio's JIT loading (enabled in
+  # ~/.lmstudio/settings.json, with an idle TTL) loads it on the first request,
+  # using the per-model defaults written by configure-local-ai.py above.
 }
