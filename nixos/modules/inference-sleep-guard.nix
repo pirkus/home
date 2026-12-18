@@ -3,11 +3,8 @@
 # Keeps the machine from sleeping (suspend/hibernate) while local LLM
 # inference is actually running.
 #
-# Inference activity is approximated by GPU utilization: LM Studio (and any
-# other local inference engine) drives the NVIDIA GPU, so if any GPU is above
-# the threshold we hold a systemd sleep inhibitor. After the last busy poll we
-# keep the lock for a short grace period so short gaps between requests do not
-# let the machine suspend mid-generation.
+# Inference activity is approximated by per-process GPU compute utilization.
+# Desktop graphics processes such as Xorg are excluded from the check.
 #
 # The lock is a regular "block" inhibitor, so `systemctl suspend` (e.g. from
 # the i3 power menu) is refused while inference is active. When idle, the lock
@@ -40,21 +37,19 @@
           set -u
 
           POLL_INTERVAL=15         # seconds between GPU checks
-          GPU_BUSY_THRESHOLD=5     # percent; above this counts as inference activity
+          GPU_BUSY_THRESHOLD=5     # percent of SM utilization by a compute process
           HOLD_AFTER_ACTIVITY=120  # keep the lock this long after the last busy poll
 
-          # Highest utilization (%) across all GPUs. Empty on failure or when
-          # the query takes more than 10s. The query runs detached and the
-          # loop only polls for it, so a wedged driver (nvidia-smi stuck in
+          # Highest SM utilization (%) among compute processes on either GPU.
+          # Empty on failure or when the query takes more than 10s. The loop
+          # polls the detached query, so a wedged driver (nvidia-smi stuck in
           # an uninterruptible kernel ioctl, immune even to SIGKILL) can
           # never stall the main loop. A timed-out query may leave an
           # orphaned nvidia-smi behind; that is harmless.
           BUSY_RESULT=/run/llm-sleep-guard.busy
           gpu_busy() {
             local pid i
-            : > "$BUSY_RESULT"
-            ( ${nvidiaSmi} --query-gpu=utilization.gpu --format=csv,noheader,nounits \
-                > "$BUSY_RESULT" 2>/dev/null ) &
+            LC_ALL=C ${nvidiaSmi} pmon -s u -c 1 > "$BUSY_RESULT" 2>/dev/null &
             pid=$!
             i=0
             while [ "$i" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do
@@ -65,7 +60,12 @@
               kill -9 "$pid" 2>/dev/null
               return 1
             fi
-            tr -d '[:blank:]' < "$BUSY_RESULT" | grep -E '^[0-9]+$' | sort -n | tail -n 1
+            wait "$pid" || return 1
+            ${lib.getExe' pkgs.gawk "gawk"} '
+              $1 ~ /^[0-9]+$/ { saw_gpu = 1 }
+              ($3 == "C" || $3 == "C+G") && $4 ~ /^[0-9]+$/ && $4 > peak { peak = $4 }
+              END { if (saw_gpu) print peak + 0; else exit 1 }
+            ' "$BUSY_RESULT"
           }
 
           hold_lock() {
@@ -89,7 +89,7 @@
               degraded_logged=0
               if [ "$util" -ge "$GPU_BUSY_THRESHOLD" ]; then
                 if [ "$last_activity" -eq 0 ] || [ $((now - last_activity)) -ge "$HOLD_AFTER_ACTIVITY" ]; then
-                  echo "llm-sleep-guard: GPU at $util%, holding sleep inhibitor"
+                  echo "llm-sleep-guard: GPU compute at $util%, holding sleep inhibitor"
                 fi
                 last_activity=$now
                 hold_lock

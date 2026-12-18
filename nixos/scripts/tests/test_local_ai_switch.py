@@ -58,6 +58,27 @@ class SwitchTests(unittest.TestCase):
             self.run_switch("strata")
         self.assertEqual(self.active, {"lmstudio.service"})
 
+    def test_switch_strata_model_restarts_strata(self):
+        self.run_switch("strata")
+        self.calls.clear()
+        module.switch("strata", self.directory, self.control, model="sc117")
+        self.assertEqual((self.directory / "strata-model").read_text(), "STRATA_MODEL=sc117\n")
+        self.assertLess(self.calls.index(("stop", "strata.service")), self.calls.index(("start", "strata.service")))
+        self.run_switch("strata")
+        self.assertEqual((self.directory / "strata-model").read_text(), "STRATA_MODEL=stock\n")
+
+    def test_failed_model_switch_restores_previous_strata_model(self):
+        self.run_switch("strata")
+
+        def fail_sc117(*args):
+            if args == ("start", "strata.service") and (self.directory / "strata-model").read_text().strip():
+                raise subprocess.CalledProcessError(1, "systemctl")
+            return self.control(*args)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            module.switch("strata", self.directory, fail_sc117, model="sc117")
+        self.assertEqual(self.active, {"strata.service"})
+
     def test_failure_does_not_start_previously_stopped_engine(self):
         self.active.clear()
         self.fail = "strata.service"

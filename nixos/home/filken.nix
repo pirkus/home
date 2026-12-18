@@ -91,6 +91,7 @@ in
       mc
       tmux
       pinta
+      (callPackage ../packages/unsloth-desktop.nix { })
 
       # i3 and Hyprland only need GTK; skip Arc's broken GNOME Shell assets.
       (arc-theme.overrideAttrs (old: {
@@ -105,6 +106,11 @@ in
       rustup
       # Lean toolchain manager, including the lean and lake commands.
       elan
+
+      # Sandbox for `slop-churner --isolation bubblewrap`: mounts the host read-only
+      # with only the task worktree writable. Needs no root, no KVM and no guest
+      # images — see the "Isolation" section of the slop_churner README.
+      bubblewrap
 
       bash
       coreutils

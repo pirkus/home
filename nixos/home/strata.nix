@@ -12,6 +12,7 @@ let
     unset API_KEY API_KEY_FILE
     sed \
       -e 's/^set -- launch --no-tui /set -- launch --no-tui --no-api-key /' \
+      -e '/^set -- launch --no-tui /a\[ -z "''${STRATA_CUSTOM_LABEL:-}" ] || set -- "$@" --custom-label "$STRATA_CUSTOM_LABEL"' \
       -e 's/^if \[ -z "$key" \]; then$/if false; then/' \
       "$launcher" > /tmp/strata-no-auth.sh
     exec /bin/sh /tmp/strata-no-auth.sh
@@ -23,7 +24,31 @@ let
   container = pkgs.writeShellApplication {
     name = "strata-container";
     runtimeInputs = [ pkgs.python3 pkgs.docker ];
-    text = ''exec python3 ${../scripts/strata-container.py} "$@"'';
+    text = ''
+      modelArgs=()
+      case "''${STRATA_MODEL:-stock}" in
+        stock) ;;
+        sc117)
+          modelArgs=(
+            --env MODEL_PATH=/data/Strata-data/models/sc117-iq3-xxs
+            --env "STRATA_CUSTOM_LABEL=SC117 Abliterated IQ3_XXS"
+            --env PRESET=docker-sc117
+          )
+          ;;
+        *) echo "Unknown Strata model: $STRATA_MODEL" >&2; exit 2 ;;
+      esac
+      exec python3 ${../scripts/strata-container.py} "''${modelArgs[@]}" "$@"
+    '';
+  };
+  fetchSc117 = pkgs.writeShellApplication {
+    name = "strata-fetch-sc117";
+    runtimeInputs = [ pkgs.docker ];
+    text = ''
+      ${ensureImage}
+      exec docker run --rm --volume strata-data:/data \
+        --volume ${../scripts/strata-fetch-sc117.py}:/sc117.py:ro \
+        --entrypoint /opt/strata/terminal/python/bin/python3 ${image} /sc117.py
+    '';
   };
   switchSource = pkgs.runCommand "local-ai-switch.py" {
     nativeBuildInputs = [ pkgs.python3 ];
@@ -40,9 +65,19 @@ let
   };
   startStrata = pkgs.writeShellApplication {
     name = "strata-start";
-    runtimeInputs = [ switch pkgs.systemd ];
+    runtimeInputs = [ switch fetchSc117 pkgs.systemd ];
     text = ''
-      if ! local-ai-switch strata; then
+      case "$*" in
+        "") ;;
+        sc117)
+          if ! strata-fetch-sc117; then
+            read -r -p "Press Enter to close." _ || true
+            exit 1
+          fi
+          ;;
+        *) echo "Usage: strata-start [sc117]" >&2; exit 2 ;;
+      esac
+      if ! local-ai-switch strata "$@"; then
         read -r -p "Press Enter to close." _ || true
         exit 1
       fi
@@ -66,8 +101,16 @@ let
     runtimeInputs = [ pkgs.systemd ];
     text = ''exec systemctl --user stop strata.service'';
   };
+  strataDesktop = name: desktopName: comment: args: pkgs.makeDesktopItem {
+    inherit name desktopName comment;
+    exec = "${startStrata}/bin/strata-start${args}";
+    icon = "utilities-terminal";
+    terminal = true;
+    categories = [ "Development" ];
+  };
 in {
-  home.packages = [ switch startStrata startLmstudio stopStrata ];
+  home.packages = [ switch startLmstudio stopStrata ];
+  home.file.".local/bin/strata-start".source = "${startStrata}/bin/strata-start";
 
   # No Install/WantedBy: Strata starts only when explicitly requested.
   systemd.user.services.strata = {
@@ -81,6 +124,7 @@ in {
       Type = "notify";
       RuntimeDirectory = "strata";
       RuntimeDirectoryMode = "0700";
+      EnvironmentFile = "-%t/lmstudio-gaming/strata-model";
       ExecStartPre = [
         "${ensureImage}"
         "${pkgs.coreutils}/bin/touch %t/strata/active"
@@ -115,13 +159,14 @@ in {
     ConditionPathExists = lib.mkAfter [ "!%t/strata/active" ];
   };
 
-  xdg.desktopEntries.strata-start = {
-    name = "Start Strata (Qwen3.8-Flash-Next)";
-    comment = "Stop LM Studio and start Strata; show download and startup logs";
-    exec = "${startStrata}/bin/strata-start";
-    icon = "utilities-terminal";
-    terminal = true;
-    categories = [ "Development" ];
+  xdg.dataFile = let
+    stock = strataDesktop "strata-start" "Start Strata (Qwen3.8-Flash-Next)"
+      "Start the stock model and show startup logs" "";
+    sc117 = strataDesktop "strata-start-sc117" "Start Strata (SC117 Abliterated IQ3_XXS)"
+      "Download the SC117 model if needed and start Strata" " sc117";
+  in {
+    "applications/strata-start.desktop".source = "${stock}/share/applications/strata-start.desktop";
+    "applications/strata-start-sc117.desktop".source = "${sc117}/share/applications/strata-start-sc117.desktop";
   };
   xdg.desktopEntries.lmstudio-start = {
     name = "Switch to LM Studio";

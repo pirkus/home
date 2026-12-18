@@ -1,4 +1,20 @@
 { lib, pkgs, ... }:
+let
+  strataModel = {
+    reasoning = true;
+    input = [ "text" ];
+    contextWindow = 262144;
+    maxTokens = 32768;
+    compat = {
+      supportsStore = false;
+      supportsDeveloperRole = false;
+      supportsReasoningEffort = true;
+      maxTokensField = "max_tokens";
+      reasoningEffortMap.off = "none";
+    };
+    cost = { input = 0; output = 0; cacheRead = 0; cacheWrite = 0; };
+  };
+in
 {
   programs.pi-coding-agent = {
     enable = true;
@@ -6,6 +22,7 @@
     package = null;
     mutableSettings = true;
     settings = {
+      packages = [ "npm:pi-web-access" ];
       defaultProvider = "lmstudio";
       defaultModel = "qwen/qwen4-35b-a3b";
       defaultThinkingLevel = "low";
@@ -44,6 +61,21 @@
         maxTokens = 65536;
         cost = { input = 0; output = 0; cacheRead = 0; cacheWrite = 0; };
       } ];
+    };
+    models.providers.strata = {
+      baseUrl = "http://127.0.0.1:8080/v1";
+      api = "openai-completions";
+      apiKey = "strata";
+      models = [
+        (strataModel // {
+          id = "qwen3.8-flash-next-iq3_xxs";
+          name = "Qwen3.8-Flash-Next IQ3_XXS (Strata)";
+        })
+        (strataModel // {
+          id = "qwen3.8-flash-next-custom-sc117-abliterated-iq3-xxs";
+          name = "Qwen3.8-Flash-Next SC117 Abliterated IQ3_XXS (Strata)";
+        })
+      ];
     };
   };
 

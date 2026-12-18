@@ -7,7 +7,6 @@
     ../../profiles/desktop.nix
     ../../modules/nvidia-desktop.nix
     ../../modules/inference-sleep-guard.nix
-    ../../modules/firecracker.nix
   ];
 
   networking.hostName = "nixos-gpu-desktop";
